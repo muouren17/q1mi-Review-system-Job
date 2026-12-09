@@ -16,6 +16,7 @@ message Kafka{
   repeated string brokers=1;
   string topic = 2;
   string group_id=3;
+  string dlq_topic = 4;
 }
 
 message Elasticsearch{

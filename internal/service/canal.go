@@ -3,10 +3,18 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"review-job/internal/biz"
+)
+
+var ErrInvalidCanalEvent = errors.New("invalid Canal event")
+
+const (
+	reviewDatabase = "wslsql"
+	reviewTable    = "review_info"
 )
 
 type canalEvent struct {
@@ -26,18 +34,26 @@ func NewCanalHandler(sync *biz.ReviewSync) *CanalHandler {
 }
 
 func (h *CanalHandler) Handle(ctx context.Context, payload []byte) error {
+	changes, err := readCanalChanges(payload)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidCanalEvent, err)
+	}
+	return h.sync.Apply(ctx, changes)
+}
+
+func readCanalChanges(payload []byte) ([]biz.ReviewChange, error) {
 	var event canalEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
-		return fmt.Errorf("decode Canal JSON: %w", err)
+		return nil, fmt.Errorf("decode Canal JSON: %w", err)
 	}
 	if event.IsDDL {
-		return nil
+		return nil, nil
 	}
 	if event.Database == "" || event.Table == "" {
-		return fmt.Errorf("Canal event is missing its database or table")
+		return nil, fmt.Errorf("Canal event is missing its database or table")
 	}
-	if event.Database != "wslsql" || event.Table != "review_info" {
-		return nil
+	if event.Database != reviewDatabase || event.Table != reviewTable {
+		return nil, nil
 	}
 
 	var operation biz.Operation
@@ -47,17 +63,17 @@ func (h *CanalHandler) Handle(ctx context.Context, payload []byte) error {
 	case "DELETE":
 		operation = biz.DeleteReview
 	default:
-		return fmt.Errorf("unsupported Canal event type %q", event.Type)
+		return nil, fmt.Errorf("unsupported Canal event type %q", event.Type)
 	}
 	if len(event.Data) == 0 {
-		return fmt.Errorf("Canal %s event has no rows", event.Type)
+		return nil, fmt.Errorf("Canal %s event has no rows", event.Type)
 	}
 
 	changes := make([]biz.ReviewChange, 0, len(event.Data))
 	for _, row := range event.Data {
 		id := row["id"]
 		if id == nil || *id == "" {
-			return fmt.Errorf("Canal %s row is missing id", event.Type)
+			return nil, fmt.Errorf("Canal %s row is missing id", event.Type)
 		}
 
 		rowOperation := operation
@@ -65,7 +81,7 @@ func (h *CanalHandler) Handle(ctx context.Context, payload []byte) error {
 		if rowOperation == biz.IndexReview {
 			status, err := readInteger(row, "status", 32)
 			if err != nil {
-				return fmt.Errorf("review id=%s: %w", *id, err)
+				return nil, fmt.Errorf("review id=%s: %w", *id, err)
 			}
 			rowOperation = biz.ReviewOperationForStatus(int(status))
 			if row["delete_at"] != nil {
@@ -74,7 +90,7 @@ func (h *CanalHandler) Handle(ctx context.Context, payload []byte) error {
 			if rowOperation == biz.IndexReview {
 				document, err = readReviewDocument(row, *id, int(status))
 				if err != nil {
-					return fmt.Errorf("review id=%s: %w", *id, err)
+					return nil, fmt.Errorf("review id=%s: %w", *id, err)
 				}
 			}
 		}
@@ -84,7 +100,55 @@ func (h *CanalHandler) Handle(ctx context.Context, payload []byte) error {
 			Document:  document,
 		})
 	}
-	return h.sync.Apply(ctx, changes)
+	return changes, nil
+}
+
+// ReadCanalReviewIDs reads primary keys even when other fields make the event invalid.
+func ReadCanalReviewIDs(payload []byte) []int64 {
+	ids, _ := ReadCanalReviewTargets(payload)
+	return ids
+}
+
+// ReadCanalReviewTargets also reports whether every row had a valid primary key.
+func ReadCanalReviewTargets(payload []byte) (ids []int64, complete bool) {
+	var event struct {
+		Database string            `json:"database"`
+		Table    string            `json:"table"`
+		IsDDL    bool              `json:"isDdl"`
+		Data     []json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return nil, false
+	}
+	if event.IsDDL || event.Database != reviewDatabase || event.Table != reviewTable {
+		return nil, false
+	}
+
+	complete = len(event.Data) != 0
+	seen := make(map[int64]struct{})
+	for _, raw := range event.Data {
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &row); err != nil {
+			complete = false
+			continue
+		}
+		var number json.Number
+		if err := json.Unmarshal(row["id"], &number); err != nil {
+			complete = false
+			continue
+		}
+		id, err := number.Int64()
+		if err != nil || id <= 0 {
+			complete = false
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, complete
 }
 
 func readReviewDocument(row map[string]*string, id string, status int) (biz.ReviewDocument, error) {

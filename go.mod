@@ -30,7 +30,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.28 // indirect
 	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
-	github.com/twmb/franz-go/pkg/kmsg v1.15.2 // indirect
+	github.com/twmb/franz-go/pkg/kmsg v1.15.2
 	golang.org/x/exp v0.0.0-20250620022241-b7579e27df2b // indirect
 	golang.org/x/mod v0.35.0 // indirect
 	gorm.io/datatypes v1.2.4 // indirect

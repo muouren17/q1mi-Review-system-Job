@@ -57,6 +57,9 @@ func TestKafkaWorkerCommitsOnlyAfterElasticsearchRecovers(t *testing.T) {
 					t.Errorf("committed the wrong record or committed before Elasticsearch recovered")
 				}
 				return nil
+			}, func(_ context.Context, _ *kgo.Record) error {
+				t.Error("Elasticsearch failures must not enter the dead-letter topic")
+				return nil
 			})
 			if test.wantCommits == 1 && err != nil {
 				t.Errorf("processing should recover: %v", err)

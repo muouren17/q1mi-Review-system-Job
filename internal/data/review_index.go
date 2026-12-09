@@ -44,6 +44,14 @@ type indexDocument struct {
 }
 
 func NewReviewIndex(config *conf.Elasticsearch) (biz.ReviewIndex, error) {
+	index, err := newReviewIndex(config)
+	if err != nil {
+		return nil, err
+	}
+	return index, nil
+}
+
+func newReviewIndex(config *conf.Elasticsearch) (*reviewIndex, error) {
 	base, err := url.Parse(config.GetUrl())
 	if err != nil || base.Host == "" ||
 		(base.Scheme != "http" && base.Scheme != "https") ||
@@ -62,25 +70,37 @@ func NewReviewIndex(config *conf.Elasticsearch) (biz.ReviewIndex, error) {
 }
 
 func (r *reviewIndex) Upsert(ctx context.Context, review biz.ReviewDocument) error {
+	return r.put(ctx, review, nil)
+}
+
+func (r *reviewIndex) put(ctx context.Context, review biz.ReviewDocument, query url.Values) error {
 	document := indexDocument(review)
 	payload, err := json.Marshal(document)
 	if err != nil {
 		return err
 	}
-	return r.send(ctx, http.MethodPut, review.ID, payload)
+	return r.send(ctx, http.MethodPut, review.ID, payload, query)
 }
 
 func (r *reviewIndex) Delete(ctx context.Context, id string) error {
-	return r.send(ctx, http.MethodDelete, id, nil)
+	return r.send(ctx, http.MethodDelete, id, nil, nil)
 }
 
-func (r *reviewIndex) send(ctx context.Context, method, id string, payload []byte) error {
+func (r *reviewIndex) documentURL(id string) string {
+	return r.endpoint + url.PathEscape(id)
+}
+
+func (r *reviewIndex) send(ctx context.Context, method, id string, payload []byte, query url.Values) error {
+	target := r.documentURL(id)
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
 	delay := esWriteRetryDelay
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err, retryable := r.sendOnce(ctx, method, id, payload)
+		err, retryable := r.sendOnce(ctx, method, target, payload)
 		if err == nil || !retryable {
 			return err
 		}
@@ -99,8 +119,8 @@ func (r *reviewIndex) send(ctx context.Context, method, id string, payload []byt
 	}
 }
 
-func (r *reviewIndex) sendOnce(ctx context.Context, method, id string, payload []byte) (error, bool) {
-	request, err := http.NewRequestWithContext(ctx, method, r.endpoint+url.PathEscape(id), bytes.NewReader(payload))
+func (r *reviewIndex) sendOnce(ctx context.Context, method, target string, payload []byte) (error, bool) {
+	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(payload))
 	if err != nil {
 		return err, false
 	}

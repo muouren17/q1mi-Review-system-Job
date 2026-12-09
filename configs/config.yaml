@@ -15,6 +15,7 @@ kafka:
     - 127.0.0.1:9092
   topic: wslsql-binlog
   group_id: review-job-es
+  dlq_topic: review-index-dlq
 
 elasticsearch:
   url: http://127.0.0.1:9200

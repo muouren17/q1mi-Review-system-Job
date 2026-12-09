@@ -1,0 +1,17 @@
+{
+  "dynamic": "strict",
+  "properties": {
+    "id": { "type": "keyword" },
+    "review_id": { "type": "long" },
+    "store_id": { "type": "long" },
+    "user_id": { "type": "long" },
+    "order_id": { "type": "long" },
+    "content": { "type": "text" },
+    "score": { "type": "integer" },
+    "service_score": { "type": "integer" },
+    "express_score": { "type": "integer" },
+    "pic_info": { "type": "text", "index": false },
+    "video_info": { "type": "text", "index": false },
+    "status": { "type": "integer" }
+  }
+}

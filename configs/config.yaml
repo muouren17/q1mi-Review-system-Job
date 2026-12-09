@@ -1,0 +1,21 @@
+server:
+  http:
+    addr: 0.0.0.0:8100
+    timeout: 1s
+  grpc:
+    addr: 0.0.0.0:9100
+    timeout: 1s
+data:
+  database:
+    driver: mysql
+    source: "${DATABASE_SOURCE}"
+    debug: false
+kafka:
+  brokers:
+    - 127.0.0.1:9092
+  topic: wslsql-binlog
+  group_id: review-job-es
+
+elasticsearch:
+  url: http://127.0.0.1:9200
+  index: reviews-v1

@@ -24,6 +24,15 @@ type Data struct {
 
 // NewData opens the database connection and returns its cleanup function.
 func NewData(c *conf.Data) (*Data, func(), error) {
+	return newData(c, false)
+}
+
+// NewMaintenanceData defers the first network connection until a maintenance query runs.
+func NewMaintenanceData(c *conf.Data) (*Data, func(), error) {
+	return newData(c, true)
+}
+
+func newData(c *conf.Data, lazyConnect bool) (*Data, func(), error) {
 	cfg := c.GetDatabase()
 	if cfg == nil || strings.TrimSpace(cfg.GetSource()) == "" {
 		return nil, nil, errors.New("database source is required")
@@ -36,7 +45,8 @@ func NewData(c *conf.Data) (*Data, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("open MySQL pool: %w", err)
 	}
-	db, err := gorm.Open(mysql.New(mysql.Config{Conn: pool}), &gorm.Config{})
+	dialect := mysql.New(mysql.Config{Conn: pool, SkipInitializeWithVersion: lazyConnect})
+	db, err := gorm.Open(dialect, &gorm.Config{DisableAutomaticPing: lazyConnect})
 	if err != nil {
 		_ = pool.Close()
 		return nil, nil, fmt.Errorf("initialize GORM: %w", err)

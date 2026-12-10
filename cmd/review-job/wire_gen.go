@@ -8,6 +8,7 @@ package main
 
 import (
 	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"log/slog"
 	"review-job/internal/biz"
 	"review-job/internal/conf"
@@ -18,7 +19,7 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(kafka *conf.Kafka, elasticsearch *conf.Elasticsearch, logger *slog.Logger) (*kratos.App, error) {
+func wireApp(kafka *conf.Kafka, elasticsearch *conf.Elasticsearch, arg []transport.Server, logger *slog.Logger) (*kratos.App, error) {
 	reviewIndex, err := data.NewReviewIndex(elasticsearch)
 	if err != nil {
 		return nil, err
@@ -29,6 +30,6 @@ func wireApp(kafka *conf.Kafka, elasticsearch *conf.Elasticsearch, logger *slog.
 	if err != nil {
 		return nil, err
 	}
-	app := newApp(logger, kafkaWorker)
+	app := newApp(logger, kafkaWorker, arg)
 	return app, nil
 }

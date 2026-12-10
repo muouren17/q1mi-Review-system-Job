@@ -1,6 +1,7 @@
 package data
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,14 @@ import (
 )
 
 func NewReviewRepairIndex(config *conf.Elasticsearch) (biz.RepairIndex, error) {
+	index, err := newReviewIndex(config)
+	if err != nil {
+		return nil, err
+	}
+	return index, nil
+}
+
+func NewReviewAuditIndex(config *conf.Elasticsearch) (biz.ReviewAuditIndex, error) {
 	index, err := newReviewIndex(config)
 	if err != nil {
 		return nil, err
@@ -53,15 +62,77 @@ func (r *reviewIndex) ReadDocument(ctx context.Context, id string) (biz.IndexedR
 		return biz.IndexedReview{}, fmt.Errorf("Elasticsearch GET is missing the document version")
 	}
 
-	indexed := biz.IndexedReview{
-		Version: &biz.IndexVersion{SequenceNumber: *result.Sequence, PrimaryTerm: *result.PrimaryTerm},
+	return biz.IndexedReview{
+		Document: decodeIndexDocument(result.Source),
+		Version:  &biz.IndexVersion{SequenceNumber: *result.Sequence, PrimaryTerm: *result.PrimaryTerm},
+	}, nil
+}
+
+func (r *reviewIndex) ReadDocuments(ctx context.Context, ids []string) (map[string]*biz.ReviewDocument, error) {
+	documents := make(map[string]*biz.ReviewDocument, len(ids))
+	if len(ids) == 0 {
+		return documents, nil
 	}
+	body, err := json.Marshal(struct {
+		IDs []string `json:"ids"`
+	}{IDs: ids})
+	if err != nil {
+		return nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, r.multiGetEndpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := r.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Elasticsearch _mget returned HTTP %d", response.StatusCode)
+	}
+	var result struct {
+		Docs []struct {
+			ID     string          `json:"_id"`
+			Found  *bool           `json:"found"`
+			Source json.RawMessage `json:"_source"`
+			Error  *struct {
+				Type string `json:"type"`
+			} `json:"error"`
+		} `json:"docs"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode Elasticsearch _mget response: %w", err)
+	}
+	if len(result.Docs) != len(ids) {
+		return nil, fmt.Errorf("Elasticsearch _mget returned %d items for %d IDs", len(result.Docs), len(ids))
+	}
+	for i, item := range result.Docs {
+		if item.ID != ids[i] {
+			return nil, fmt.Errorf("Elasticsearch _mget item %d returned ID %q, want %q", i, item.ID, ids[i])
+		}
+		if item.Error != nil {
+			return nil, fmt.Errorf("Elasticsearch _mget failed for ID %q (%s)", item.ID, item.Error.Type)
+		}
+		if item.Found == nil {
+			return nil, fmt.Errorf("Elasticsearch _mget item %q is missing found status", item.ID)
+		}
+		if *item.Found {
+			documents[item.ID] = decodeIndexDocument(item.Source)
+		}
+	}
+	return documents, nil
+}
+
+func decodeIndexDocument(raw json.RawMessage) *biz.ReviewDocument {
 	var source *indexDocument
-	if json.Unmarshal(result.Source, &source) == nil && source != nil {
-		document := biz.ReviewDocument(*source)
-		indexed.Document = &document
+	if json.Unmarshal(raw, &source) != nil || source == nil {
+		return nil
 	}
-	return indexed, nil
+	document := biz.ReviewDocument(*source)
+	return &document
 }
 
 func (r *reviewIndex) PutDocument(ctx context.Context, review biz.ReviewDocument, version *biz.IndexVersion) error {

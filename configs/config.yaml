@@ -20,3 +20,16 @@ kafka:
 elasticsearch:
   url: http://127.0.0.1:9200
   index: reviews-v1
+
+maintenance:
+  # WSL development config. Paths are relative to the review-job config file or directory.
+  database_config: ../../review-service/configs/config.yaml
+  dlq_repair:
+    enabled: true
+    group_id: review-index-dlq-repair
+    failure_topic: review-index-dlq-repair-failed
+  index_audit:
+    enabled: true
+    interval: 60s
+    page_size: 50
+    apply: false

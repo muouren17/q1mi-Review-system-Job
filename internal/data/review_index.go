@@ -24,8 +24,9 @@ const (
 )
 
 type reviewIndex struct {
-	endpoint string
-	client   *http.Client
+	endpoint         string
+	multiGetEndpoint string
+	client           *http.Client
 }
 
 type indexDocument struct {
@@ -63,9 +64,11 @@ func newReviewIndex(config *conf.Elasticsearch) (*reviewIndex, error) {
 		return nil, fmt.Errorf("elasticsearch.index is required")
 	}
 
+	indexURL := strings.TrimRight(base.String(), "/") + "/" + url.PathEscape(index)
 	return &reviewIndex{
-		endpoint: strings.TrimRight(base.String(), "/") + "/" + url.PathEscape(index) + "/_doc/",
-		client:   &http.Client{Timeout: 5 * time.Second},
+		endpoint:         indexURL + "/_doc/",
+		multiGetEndpoint: indexURL + "/_mget",
+		client:           &http.Client{Timeout: 5 * time.Second},
 	}, nil
 }
 

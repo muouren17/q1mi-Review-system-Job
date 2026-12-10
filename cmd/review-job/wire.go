@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/google/wire"
 
 	"review-job/internal/biz"
@@ -15,7 +16,7 @@ import (
 	"review-job/internal/service"
 )
 
-func wireApp(*conf.Kafka, *conf.Elasticsearch, *slog.Logger) (*kratos.App, error) {
+func wireApp(*conf.Kafka, *conf.Elasticsearch, []transport.Server, *slog.Logger) (*kratos.App, error) {
 	panic(wire.Build(
 		data.NewReviewIndex,
 		biz.NewReviewSync,

@@ -2,25 +2,23 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"log/slog"
 	"os"
 	"time"
 
 	"github.com/go-kratos/kratos/v3"
-	"github.com/go-kratos/kratos/v3/config"
-	"github.com/go-kratos/kratos/v3/config/env"
-	"github.com/go-kratos/kratos/v3/config/file"
+	"github.com/go-kratos/kratos/v3/transport"
 
 	"review-job/internal/conf"
 	"review-job/internal/server"
 )
 
-func newApp(logger *slog.Logger, worker *server.KafkaWorker) *kratos.App {
+func newApp(logger *slog.Logger, worker *server.KafkaWorker, maintenance []transport.Server) *kratos.App {
+	servers := append([]transport.Server{worker}, maintenance...)
 	return kratos.New(
 		kratos.Name("review-job"),
 		kratos.Logger(logger),
-		kratos.Server(worker),
+		kratos.Server(servers...),
 		kratos.StopTimeout(20*time.Second),
 	)
 }
@@ -37,19 +35,17 @@ func main() {
 }
 
 func run(confPath string, logger *slog.Logger) error {
-	source := config.New(config.WithSource(file.NewSource(confPath), env.NewSource("KRATOS")))
-	defer source.Close()
-
-	if err := source.Load(); err != nil {
-		return fmt.Errorf("load configuration: %w", err)
+	bootstrap, err := conf.LoadFile(confPath)
+	if err != nil {
+		return err
 	}
-
-	var bootstrap conf.Bootstrap
-	if err := source.Scan(&bootstrap); err != nil {
-		return fmt.Errorf("decode configuration: %w", err)
+	tasks, closeMaintenance, err := maintenanceServers(bootstrap, confPath, logger)
+	if err != nil {
+		return err
 	}
+	defer closeMaintenance()
 
-	app, err := wireApp(bootstrap.GetKafka(), bootstrap.GetElasticsearch(), logger)
+	app, err := wireApp(bootstrap.GetKafka(), bootstrap.GetElasticsearch(), tasks, logger)
 	if err != nil {
 		return err
 	}

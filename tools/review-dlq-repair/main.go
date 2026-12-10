@@ -12,14 +12,15 @@ import (
 	"review-job/internal/biz"
 	"review-job/internal/conf"
 	"review-job/internal/data"
+	"review-job/internal/dlq"
 	"review-job/internal/server"
 )
 
 func main() {
 	confPath := flag.String("conf", "./configs/config.yaml", "review-job configuration file or directory")
 	dbConfPath := flag.String("db-conf", "", "optional separate MySQL configuration file or directory")
-	group := flag.String("group", "review-index-dlq-repair", "Kafka group for automatic DLQ repair")
-	failedTopic := flag.String("failure-topic", "review-index-dlq-repair-failed", "Kafka topic for records needing manual attention")
+	group := flag.String("group", dlq.DefaultRepairGroup, "Kafka group for automatic DLQ repair")
+	failedTopic := flag.String("failure-topic", dlq.DefaultFailureTopic, "Kafka topic for records needing manual attention")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		flag.Usage()

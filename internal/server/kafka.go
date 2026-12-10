@@ -83,7 +83,7 @@ func (w *KafkaWorker) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("create Kafka consumer: %w", err)
 	}
-	defer reader.CloseAllowingRebalance()
+	defer closeKafkaConsumer(reader)
 
 	publish := func(ctx context.Context, record *kgo.Record) error {
 		return reader.ProduceSync(ctx, record).FirstErr()
@@ -171,4 +171,12 @@ func (w *KafkaWorker) publishDeadLetter(
 	w.logger.Warn("published invalid Canal event to Kafka dead-letter topic",
 		"dlq_topic", w.dlqTopic, "source_topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", cause)
 	return nil
+}
+
+func closeKafkaConsumer(client *kgo.Client) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client.AllowRebalance()
+	_ = client.LeaveGroupContext(ctx)
+	client.Close()
 }

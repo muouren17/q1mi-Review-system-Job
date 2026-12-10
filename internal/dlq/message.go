@@ -9,7 +9,11 @@ import (
 	"review-job/internal/service"
 )
 
-const defaultTopic = "review-index-dlq"
+const (
+	defaultTopic        = "review-index-dlq"
+	DefaultRepairGroup  = "review-index-dlq-repair"
+	DefaultFailureTopic = "review-index-dlq-repair-failed"
+)
 
 func TopicName(configured string) string {
 	if topic := strings.TrimSpace(configured); topic != "" {

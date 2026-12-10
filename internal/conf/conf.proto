@@ -10,6 +10,7 @@ message Bootstrap {
   Data data = 2;
   Kafka kafka = 3;
   Elasticsearch elasticsearch = 4;
+  Maintenance maintenance = 5;
 }
 
 message Kafka{
@@ -51,4 +52,25 @@ message Data {
   }
   Database database = 1;
   reserved 2;
+}
+
+message Maintenance {
+  // Optional configuration file containing data.database. Relative to this configuration.
+  string database_config = 1;
+
+  message DeadLetterRepair {
+    bool enabled = 1;
+    string group_id = 2;
+    string failure_topic = 3;
+  }
+
+  message IndexAudit {
+    bool enabled = 1;
+    google.protobuf.Duration interval = 2;
+    int32 page_size = 3;
+    bool apply = 4;
+  }
+
+  DeadLetterRepair dlq_repair = 2;
+  IndexAudit index_audit = 3;
 }

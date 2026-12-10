@@ -8,6 +8,7 @@ import (
 )
 
 type ReviewSnapshot struct {
+	ID       int64
 	Document ReviewDocument
 	Deleted  bool
 }
@@ -57,6 +58,28 @@ func RepairReview(ctx context.Context, source RepairSource, index RepairIndex, i
 	if err != nil {
 		return report, fmt.Errorf("read MySQL review: %w", err)
 	}
+	report = compareReview(id, row, current.Document, current.Version != nil)
+	if !apply {
+		return report, nil
+	}
+	switch report.Action {
+	case "upsert":
+		err = index.PutDocument(ctx, row.Document, current.Version)
+	case "delete":
+		err = index.DeleteDocument(ctx, documentID, *current.Version)
+	}
+	if err != nil {
+		return report, fmt.Errorf("apply Elasticsearch correction: %w", err)
+	}
+	report.Applied = report.Action != "none"
+	return report, nil
+}
+
+func compareReview(id int64, row *ReviewSnapshot, document *ReviewDocument, exists bool) RepairReport {
+	report := RepairReport{ID: id, Elasticsearch: "missing", Action: "none"}
+	if exists {
+		report.Elasticsearch = "present"
+	}
 	switch {
 	case row == nil:
 		report.MySQL = "missing"
@@ -69,27 +92,16 @@ func RepairReview(ctx context.Context, source RepairSource, index RepairIndex, i
 	}
 
 	if report.MySQL == "visible" {
-		if current.Version != nil {
-			if reflect.DeepEqual(current.Document, &row.Document) {
+		if exists {
+			if reflect.DeepEqual(document, &row.Document) {
 				report.Elasticsearch = "matching"
-				return report, nil
+				return report
 			}
 			report.Elasticsearch = "different"
 		}
 		report.Action = "upsert"
-		if apply {
-			err = index.PutDocument(ctx, row.Document, current.Version)
-		}
-	} else if current.Version != nil {
+	} else if exists {
 		report.Action = "delete"
-		if apply {
-			err = index.DeleteDocument(ctx, documentID, *current.Version)
-		}
 	}
-
-	if err != nil {
-		return report, fmt.Errorf("apply Elasticsearch correction: %w", err)
-	}
-	report.Applied = apply && report.Action != "none"
-	return report, nil
+	return report
 }

@@ -52,20 +52,25 @@ func NewDLQRepairWorker(
 		return nil, fmt.Errorf("source, dead-letter and failure topics must be distinct")
 	}
 
+	options := []kgo.Opt{
+		kgo.SeedBrokers(brokers...),
+		kgo.ClientID("review-dlq-repair"),
+		kgo.ConsumeTopics(dlqTopic),
+		kgo.ConsumerGroup(group),
+		kgo.ConsumeStartOffset(kgo.NewOffset().AtStart()),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
+		kgo.RebalanceTimeout(2 * time.Minute),
+		kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.RecordDeliveryTimeout(recordTimeout),
+	}
+	if err := kgo.ValidateOpts(options...); err != nil {
+		return nil, fmt.Errorf("configure Kafka repair consumer: %w", err)
+	}
+
 	return &DLQRepairWorker{
-		options: []kgo.Opt{
-			kgo.SeedBrokers(brokers...),
-			kgo.ClientID("review-dlq-repair"),
-			kgo.ConsumeTopics(dlqTopic),
-			kgo.ConsumerGroup(group),
-			kgo.ConsumeStartOffset(kgo.NewOffset().AtStart()),
-			kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
-			kgo.DisableAutoCommit(),
-			kgo.BlockRebalanceOnPoll(),
-			kgo.RebalanceTimeout(2 * time.Minute),
-			kgo.RequiredAcks(kgo.AllISRAcks()),
-			kgo.RecordDeliveryTimeout(recordTimeout),
-		},
+		options:     options,
 		sourceTopic: sourceTopic,
 		failedTopic: failedTopic,
 		repair:      repair,
@@ -82,7 +87,7 @@ func (w *DLQRepairWorker) Run(ctx context.Context) error {
 		}
 
 		err = w.consume(ctx, client)
-		client.CloseAllowingRebalance()
+		closeKafkaConsumer(client)
 		if err == nil || ctx.Err() != nil {
 			return nil
 		}
